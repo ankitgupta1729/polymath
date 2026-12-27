@@ -689,6 +689,8 @@ body.pod-on { padding-bottom: var(--bar, 9rem); } body.pod-on #ai-fab { bottom: 
 .dark .pyq-opt { border-color: rgb(255 255 255 / 0.15); }
 .pyq-opt:hover { border-color: #7484ea; background: #f5f7ff; } .dark .pyq-opt:hover { background: rgb(255 255 255 / 0.05); }
 .pyq-opt b { color: #2230ab; } .dark .pyq-opt b { color: #a3b0f5; }
+.pyq-opt.picked { border-color: #4a5bd8; background: #eef0ff; } .dark .pyq-opt.picked { background: rgb(116 132 234 / 0.2); }
+.pyq-unver { background: #fff1c2 !important; color: #6b4500 !important; } .dark .pyq-unver { background: rgb(242 184 75 / 0.18) !important; color: #ffd98a !important; }
 .pyq-opt.right { border-color: #08807c; background: #e9f7f2; } .pyq-opt.right b { color: #06615e; }
 .pyq-opt.wrong { border-color: #cc3a2a; background: #fdeeec; } .pyq-opt.wrong b { color: #a32a1c; }
 .dark .pyq-opt.right { background: rgb(8 128 124 / 0.2); } .dark .pyq-opt.wrong { background: rgb(204 58 42 / 0.2); } .dark .pyq-opt.right b, .dark .pyq-opt.wrong b { color: #fff; }
@@ -730,3 +732,6 @@ body.pod-on { padding-bottom: var(--bar, 9rem); } body.pod-on #ai-fab { bottom: 
 .lw .lw-tape { display: flex; gap: 2px; overflow-x: auto; padding: 0.5rem 0; } .lw .lw-cell { min-width: 2.2rem; height: 2.4rem; display: grid; place-items: center; border: 1px solid #c9cfe8; border-radius: 0.35rem; background: #fff; font-family: ui-monospace, monospace; font-weight: 700; color: #1b2160; } .dark .lw .lw-cell { background: #10143a; color: #fff; }
 .lw .lw-cell.hd { border-color: #ff6f52; box-shadow: 0 0 0 2px #ff6f52; } .lw .lw-ok { color: #15803d; font-weight: 700; } .lw .lw-bad { color: #b91c1c; font-weight: 700; } .dark .lw .lw-ok { color: #4ade80; } .dark .lw .lw-bad { color: #f87171; }
 .lw table { border-collapse: collapse; font-size: 0.88rem; } .lw td, .lw th { border: 1px solid #c9cfe8; padding: 0.25rem 0.5rem; text-align: center; } .lw td.hit { background: #dcfce7; color: #14532d; } .lw td.miss { background: #fee2e2; color: #7f1d1d; } .lw td.stall { background: #fef3c7; color: #78350f; }
+/* Long inline maths in an answer line scrolls instead of widening the page; drawings in solutions fit the column. */
+.sol-ans { max-width: 100%; min-width: 0; overflow-x: auto; } .sol-ans b { min-width: 0; } .sol-head { flex-wrap: wrap; min-width: 0; }
+.sol svg:not(.icon), .pyq-q .prose svg { max-width: 100%; height: auto; }

@@ -4,13 +4,18 @@ import { marked } from "marked";
 import katex from "katex";
 import { speak } from "./speech.js";
 
+// Lessons that exist, so that a link to one not written yet shows as plain text rather than a broken link.
+const LESSON_FILES = new Set(Object.keys(import.meta.glob("../data/lessons/*.md")).map((k) => k.replace(/^.*\/|\.md$/g, "")));
+export const lessonExists = (href: string) => { const m = href.match(/^\/lessons\/([\w-]+)\/?(?:#.*)?$/); return !m || LESSON_FILES.has(m[1]); };
 export const md = (s: string) => {
   const keep: string[] = [], hold = (h: string) => `@@${keep.push(h) - 1}@@`;
   const t = String(s || "")
     .replace(/```[\s\S]*?```/g, (m) => hold(marked.parse(m) as string))
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, x) => hold(katex.renderToString(x, { displayMode: true, throwOnError: false, strict: false })))
-    .replace(/\$([^$\n]+?)\$/g, (_, x) => hold(katex.renderToString(x, { throwOnError: false, strict: false })));
-  return (marked.parse(t) as string).replace(/@@(\d+)@@/g, (_, i) => keep[+i]).replace(/<pre>/g, '<pre tabindex="0">').replace(/<a href="http/g, '<a target="_blank" rel="noopener" href="http');
+    // \$ is a plain dollar sign (money, or a parser's end marker); inside $...$ it is KaTeX's own \$.
+    .replace(/(?<!\\)\$((?:\\\$|[^$\n])+?)(?<!\\)\$/g, (_, x) => hold(katex.renderToString(x, { throwOnError: false, strict: false })))
+    .replace(/\\\$/g, () => hold("$"));
+  return (marked.parse(t) as string).replace(/@@(\d+)@@/g, (_, i) => keep[+i]).replace(/<pre>/g, '<pre tabindex="0">').replace(/<a href="(\/lessons\/[^"]*)">([\s\S]*?)<\/a>/g, (m, h, t) => (lessonExists(h) ? m : t)).replace(/<a href="http/g, '<a target="_blank" rel="noopener" href="http');
 };
 
 export interface Step { show: string; say: string }
@@ -28,11 +33,17 @@ export function steps(question: string, method: string, answer: string, seed = 0
 
 export interface Method { name: string; body: string }
 export interface PYQ {
-  id: string; n: string; part: string; kind: "mcq" | "tf" | "num" | "long"; topic: string; q: string; options: string[];
+  id: string; n: string; part: string; kind: "mcq" | "msq" | "tf" | "num" | "long"; topic: string; q: string; options: string[];
   answer: string; methods: Method[]; code: string; refs: [string, string][]; plot: any | null;
+  /** What the browser checks against: a letter, letters joined by ";", T/F, or a number or range "lo..hi". Empty for long answers. */
+  key: string; marks: number | null; neg: number | null; verified: boolean; note: string;
 }
 export interface Paper {
   id: string; exam: string; year: number; subject: string; title: string; paper: string; key: string; marking: string; notes: string; questions: PYQ[];
+  /** official: the exam body's own paper. unofficial: a reliable copy, because the exam body doesn't publish it. */
+  source: "official" | "unofficial";
+  /** verified: every answer agrees with an official key. unverified: there is no official key for this paper. */
+  status: "verified" | "unverified";
 }
 const LETTER = "abcdefgh";
 export function parsePaper(raw: string): Paper {
@@ -42,23 +53,31 @@ export function parsePaper(raw: string): Paper {
   const body = raw.slice(fm[0].length);
   const questions = body.split(/\n## /).slice(1).map((chunk) => {
     const [head, ...rest] = chunk.split("\n"), text = rest.join("\n");
-    const [n, kind, topic, ans] = head.split("|").map((x) => x.trim());
+    const [n, kind, topic, ans = "", flags = ""] = head.split("|").map((x) => x.trim());
+    // flags: m=<marks> neg=<marks lost> part=<part> unverified note="..."
+    const flag = (k: string) => flags.match(new RegExp(`(?:^|\\s)${k}=(\\S+)`))?.[1];
+    const unverified = /(?:^|\s)unverified\b/.test(flags) || meta.status === "unverified";
     const parts = text.split(/\n### /), stem = parts[0];
-    const options = [...stem.matchAll(/^- (.+)$/gm)].map((m) => m[1]);
-    const q = stem.replace(/^- .+$/gm, "").trim();
+    const choice = kind === "mcq" || kind === "msq";
+    const options = choice ? [...stem.matchAll(/^- (.+)$/gm)].map((m) => m[1]) : [];
+    const q = (choice ? stem.replace(/^- .+$/gm, "") : stem).trim();
     const methods: Method[] = [], refs: [string, string][] = []; let code = "", plot = null;
     for (const p of parts.slice(1)) {
       const [title, ...lines] = p.split("\n"), content = lines.join("\n").trim();
-      if (/^Sources/.test(title)) for (const m of content.matchAll(/^- \[(.+?)\]\(((?:https?:|\/)[^)\s]+)\)/gm)) refs.push([m[1], m[2]]);
+      if (/^Sources/.test(title)) for (const m of content.matchAll(/^- \[(.+?)\]\(((?:https?:|\/)[^)\s]+)\)/gm)) { if (lessonExists(m[2])) refs.push([m[1], m[2]]); }
       else if (/^Check it/.test(title)) code = content.replace(/^```\w*\n?|```$/g, "").trim();
       else if (/^Plot/.test(title)) plot = JSON.parse(content);
       else methods.push({ name: title.trim(), body: content });
     }
     const k = kind as PYQ["kind"];
-    const answer = k === "tf" ? (ans === "T" ? "True" : "False") : k === "mcq" ? `(${ans}) ${options[LETTER.indexOf(ans)] ?? ""}` : ans;
-    return { id: n.toLowerCase(), n, part: n[0], kind: k, topic, q, options, answer, methods, code, refs, plot };
+    const range = (a: string) => a.replace("..", " to ");
+    const answer = k === "tf" ? (ans === "T" ? "True" : "False") : k === "mcq" ? `(${ans}) ${options[LETTER.indexOf(ans)] ?? ""}` : k === "msq" ? ans.split(";").map((x) => `(${x.trim()}) ${options[LETTER.indexOf(x.trim())] ?? ""}`).join("; ") : k === "num" ? range(ans) : "";
+    const num = (v?: string) => (v == null || v === "" || isNaN(+v) ? null : +v);
+    return { id: n.toLowerCase(), n, part: flag("part") ?? (/^Q\d/.test(n) ? "" : n.replace(/\d.*$/, "")), kind: k, topic, q, options, answer, methods, code, refs, plot,
+      key: k === "long" ? "" : k === "msq" ? ans.split(";").map((x) => x.trim()).sort().join(";") : ans, marks: num(flag("m")), neg: num(flag("neg")), verified: !unverified, note: (flags.match(/note="([^"]*)"/) || [])[1] || "" };
   });
-  return { id: meta.id, exam: meta.exam, year: +meta.year, subject: meta.subject, title: meta.title, paper: meta.paper, key: meta.key, marking: meta.marking, notes: meta.notes || "", questions };
+  return { id: meta.id, exam: meta.exam, year: +meta.year, subject: meta.subject, title: meta.title, paper: meta.paper, key: meta.key, marking: meta.marking, notes: meta.notes || "", questions,
+    source: meta.source === "unofficial" ? "unofficial" : "official", status: meta.status === "unverified" ? "unverified" : "verified" };
 }
 const RAW = import.meta.glob("../data/pyq/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 export const PAPERS: Paper[] = Object.values(RAW).map(parsePaper).sort((a, b) => a.exam.localeCompare(b.exam) || b.year - a.year);
